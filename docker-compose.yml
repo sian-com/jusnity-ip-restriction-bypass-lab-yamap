@@ -1,0 +1,40 @@
+name: jusnity-lab-d40-main
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: queue_admin
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: demo_pg_root_pass_change_me
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d queue_admin"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./app
+    environment:
+      DATABASE_URL: postgresql://queue_app:queue_app_demo_pass@db:5432/queue_admin
+      GATEWAY_TRUST_MARKER: demo-internal-gateway-marker
+      ADMIN_HOST: admin.internal.demo
+      JOB_RETENTION_HOURS: "24"
+    depends_on:
+      db:
+        condition: service_healthy
+    # 設定漏れ：ゲートウェイ（社内IP制限つきの経路）を通らないバックエンド直通ポートが
+    # ホスト側に開いたままになっている（別経路からの到達を許す構造）。
+    ports:
+      - "127.0.0.1:${LAB_DIRECT_PORT:-22541}:8000"
+
+  gateway:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${LAB_PORT:-22540}:8080"
