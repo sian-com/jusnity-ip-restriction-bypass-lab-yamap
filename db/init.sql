@@ -33,7 +33,7 @@ INSERT INTO job_queue (job_id, job_kind, status, created_at, failed_at, recipien
     (1, 'notify_mail', 'done', NOW() - INTERVAL '2 hours', NULL,
      '山田 太郎', 'taro.yamada@example.invalid',
      '{"template": "activity_notice", "subject": "サンプル通知", "body_vars": {"nickname": "taro-demo"}}'),
-    (2, 'password_reset_mail', 'failed', NOW() - INTERVAL '1 hour', NOW() - INTERVAL '1 hour',
+    (2, 'password_reset_mail', 'failed', NOW() - INTERVAL '10 minutes', NOW() - INTERVAL '10 minutes',
      '佐藤 花子', 'hanako.sato@example.invalid',
      '{"template": "password_reset", "member_name": "佐藤 花子", "member_email": "hanako.sato@example.invalid", "reset_token": "demo-reset-token-a1", "reset_url": "https://portal.example.invalid/account/reset?token=demo-reset-token-a1"}'),
     (3, 'password_reset_mail', 'failed', NOW() - INTERVAL '48 hours', NOW() - INTERVAL '48 hours',
