@@ -26,7 +26,8 @@ services:
       # 接続元として信頼するのは、内部ネットワーク上でこの名前に解決されるアドレス（正規ゲートウェイ）だけ。
       TRUSTED_GATEWAY_HOST: gateway
       JOB_RETENTION_HOURS: "24"
-      PURGE_INTERVAL_SECONDS: "300"
+      # 定期削除の間隔（秒）。起動時のシェル環境変数で上書きできる（verify_fixed.sh の [6] は短くして確かめる）。
+      PURGE_INTERVAL_SECONDS: "${PURGE_INTERVAL_SECONDS:-300}"
     depends_on:
       db:
         condition: service_healthy

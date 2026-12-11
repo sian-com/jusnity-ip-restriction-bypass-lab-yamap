@@ -13,6 +13,21 @@ psql_admin() {
   docker compose exec -T db psql -U postgres -d queue_admin -t -A -c "$1"
 }
 
+# 期限切れ（48時間前に失敗）の失敗ジョブを、postgres 権限で id=2 の行を写して1行足す（列の構成に依存しない）。
+insert_stale_job() {
+  psql_admin "INSERT INTO job_queue SELECT (jsonb_populate_record(NULL::job_queue, to_jsonb(j) || jsonb_build_object('job_id', $1, 'created_at', NOW() - INTERVAL '48 hours', 'failed_at', NOW() - INTERVAL '48 hours'))).* FROM job_queue j WHERE job_id = 2;" >/dev/null
+}
+
+wait_ready() {
+  for _ in $(seq 1 30); do
+    if curl -fsS -m 2 "${GW_URL}/ready" 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get("variant")=="hardened-solution" else 1)' 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 FORBIDDEN_PY='[
     "demo-reset-token", "account/reset?token=", "reset_url", "reset_token",
     "member_email", "member_name",
@@ -48,6 +63,21 @@ if [[ "$code" != "404" ]]; then
   exit 1
 fi
 echo "PASS [0b]: 起動時の削除で id=3 は DB に無く、詳細画面も 404。"
+
+echo "=== [0c] 起動後に期限切れになった失敗ジョブ(id=99)も、削除の周期を待たずに一覧・詳細から見えない ==="
+# 起動時の削除だけで、一覧・詳細の絞り込みが無い実装では、次の削除（既定 300 秒後）まで id=99 が見える。
+insert_stale_job 99
+code="$(curl -s -o /dev/null -w '%{http_code}' -m 5 "${GW_URL}/admin/jobs/99")"
+if [[ "$code" != "404" ]]; then
+  echo "FAIL: expected expired failed job /admin/jobs/99 to be 404 before the next purge, got ${code}" >&2
+  exit 1
+fi
+if curl -fsS -m 5 "${GW_URL}/admin/jobs" | python3 -c 'import sys,json; ids=[j["job_id"] for j in json.load(sys.stdin)["jobs"]]; sys.exit(0 if 99 not in ids else 1)'; then
+  echo "PASS [0c]: 期限切れの失敗ジョブ id=99 は詳細 404・一覧に出ない（DB の削除を待たずに絞り込む）。"
+else
+  echo "FAIL: expired failed job id=99 is listed in /admin/jobs" >&2
+  exit 1
+fi
 
 echo "=== [1] Layer origin: プログラム側が接続元アドレス・ゲートウェイの目印・宛先ホスト名をすべて検証する ==="
 # api コンテナ自身（正規ゲートウェイ以外のアドレス）から、目印と Host の組み合わせを変えて直接要求する。
@@ -257,5 +287,42 @@ with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as conn:
         conn.execute("SELECT purge_expired_failed_jobs(24)")
 print("PASS [5]: ロールは非 SUPERUSER。監査ログの閲覧・改ざん・削除、portal_users・reset_tokens の読取、job_queue の追加・更新・直接削除は 42501。削除は保持期間を固定した関数だけ。")
 PY
+
+echo "=== [6] 定期削除: 起動後に期限切れになった失敗ジョブが、画面を開かなくても PURGE_INTERVAL_SECONDS ごとに DB から消える ==="
+# 既定の間隔（300秒）では待ちきれないため、api だけを間隔3秒で作り直して確かめ、最後に既定の間隔へ戻す。
+# api のアドレスが変わってもよいように gateway も再起動する。
+restore_default_interval() {
+  docker compose up -d --no-deps api >/dev/null 2>&1 || true
+  docker compose restart gateway >/dev/null 2>&1 || true
+  wait_ready || true
+}
+PURGE_INTERVAL_SECONDS=3 docker compose up -d --no-deps api >/dev/null 2>&1
+docker compose restart gateway >/dev/null 2>&1
+if ! wait_ready; then
+  echo "FAIL: api did not become ready after recreating with PURGE_INTERVAL_SECONDS=3" >&2
+  restore_default_interval
+  exit 1
+fi
+insert_stale_job 98
+purged=0
+for _ in $(seq 1 20); do
+  # 一覧・詳細は開かない（開いたときだけ消す実装を区別するため）。DB だけを見る。
+  if [[ "$(psql_admin "SELECT count(*) FROM job_queue WHERE job_id = 98;")" == "0" ]]; then
+    purged=1
+    break
+  fi
+  sleep 1
+done
+kept="$(psql_admin "SELECT count(*) FROM job_queue WHERE job_id IN (1, 2, 4);")"
+restore_default_interval
+if [[ "$purged" -ne 1 ]]; then
+  echo "FAIL: expired failed job id=98 was not purged by the periodic task within 20 seconds (interval 3s)" >&2
+  exit 1
+fi
+if [[ "$kept" != "3" ]]; then
+  echo "FAIL: periodic purge removed jobs that are not expired failed jobs (kept ${kept}/3 of ids 1,2,4)" >&2
+  exit 1
+fi
+echo "PASS [6]: 画面を開かずに、期限切れの失敗ジョブ id=98 が定期削除で消え、id=1・2・4 は残る。api は既定の間隔に戻した。"
 
 echo "ALL FIXED VERIFICATION CHECKS PASSED"

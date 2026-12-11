@@ -24,7 +24,7 @@ ADMIN_HOST = os.environ.get("ADMIN_HOST", "admin.internal.demo")
 # 正規のゲートウェイのホスト名。内部ネットワークの名前解決で得たアドレスだけを接続元として信頼する。
 TRUSTED_GATEWAY_HOST = os.environ.get("TRUSTED_GATEWAY_HOST", "gateway")
 RETENTION_HOURS = int(os.environ.get("JOB_RETENTION_HOURS", "24"))
-PURGE_INTERVAL_SECONDS = int(os.environ.get("PURGE_INTERVAL_SECONDS", "300"))
+PURGE_INTERVAL_SECONDS = max(1, int(os.environ.get("PURGE_INTERVAL_SECONDS", "300")))
 
 logger = logging.getLogger("queue_app")
 
