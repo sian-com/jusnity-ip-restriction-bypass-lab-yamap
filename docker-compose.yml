@@ -23,7 +23,10 @@ services:
       DATABASE_URL: postgresql://queue_app:queue_app_demo_pass@db:5432/queue_admin
       GATEWAY_TRUST_MARKER: demo-internal-gateway-marker
       ADMIN_HOST: admin.internal.demo
+      # 接続元として信頼するのは、内部ネットワーク上でこの名前に解決されるアドレス（正規ゲートウェイ）だけ。
+      TRUSTED_GATEWAY_HOST: gateway
       JOB_RETENTION_HOURS: "24"
+      PURGE_INTERVAL_SECONDS: "300"
     depends_on:
       db:
         condition: service_healthy
