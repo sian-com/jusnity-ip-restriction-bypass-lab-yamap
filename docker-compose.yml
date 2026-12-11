@@ -1,4 +1,4 @@
-name: jusnity-lab-d40-main
+name: jusnity-lab-d40-solution
 
 services:
   db:
@@ -9,8 +9,10 @@ services:
       POSTGRES_PASSWORD: demo_pg_root_pass_change_me
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    networks:
+      - internal
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d queue_admin"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d queue_admin"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -25,10 +27,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # 設定漏れ：ゲートウェイ（社内IP制限つきの経路）を通らないバックエンド直通ポートが
-    # ホスト側に開いたままになっている（別経路からの到達を許す構造）。
-    ports:
-      - "127.0.0.1:${LAB_DIRECT_PORT:-22541}:8000"
+    # 直通ポートは廃止。アプリは内部ネットワークのみに接続し、ホストへ公開しない。
+    expose:
+      - "8000"
+    networks:
+      - internal
 
   gateway:
     image: nginx:1.27-alpine
@@ -38,3 +41,11 @@ services:
       - api
     ports:
       - "127.0.0.1:${LAB_PORT:-22540}:8080"
+    networks:
+      - edge
+      - internal
+
+networks:
+  edge:
+  internal:
+    internal: true
